@@ -308,9 +308,8 @@ This project is open source under the MIT License. See LICENSE file for details.
 
 Questions? Improvements? Let's discuss!
 
-**Your Name** - Formula Student Software Team
+**Ceylin Karabulut** - Formula Student Software Team
 - GitHub: [@ceylinkarabulut](https://github.com/ceylinkarabulut)
-- Email: ceylinkarabulut@std.ieu.edu.tr
 
 ---
 
