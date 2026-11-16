@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fst-telemetry"
+version = "0.1.0"
+description = "CAN telemetry toolkit for a Formula Student car: signal database, vehicle simulator, logger format, analysis and live dashboard."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.26", "pandas>=2.1", "pyyaml>=6", "plotly>=5.18", "dash>=2.14"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+fsttelem = "fsttelem.cli:main"
+
+[tool.setuptools]
+packages = ["fsttelem"]
+
+[tool.setuptools.package-data]
+fsttelem = ["signals.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

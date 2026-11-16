@@ -1,0 +1,132 @@
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: ECU DASH SENSORS LOGGER
+
+BO_ 256 ENGINE1: 8 ECU
+ SG_ rpm : 0|16@1+ (1,0) [0|12000] "rpm" DASH,SENSORS,LOGGER
+ SG_ tps : 16|16@1+ (0.1,0) [0|100] "%" DASH,SENSORS,LOGGER
+ SG_ map : 32|16@1+ (0.1,0) [0|250] "kPa" DASH,SENSORS,LOGGER
+ SG_ ect : 48|8@1+ (1,-40) [-40|150] "degC" DASH,SENSORS,LOGGER
+ SG_ iat : 56|8@1+ (1,-40) [-40|150] "degC" DASH,SENSORS,LOGGER
+
+BO_ 257 ENGINE2: 8 ECU
+ SG_ oil_press : 0|16@1+ (0.01,0) [0|10] "bar" DASH,SENSORS,LOGGER
+ SG_ oil_temp : 16|16@1+ (0.1,-40) [-40|200] "degC" DASH,SENSORS,LOGGER
+ SG_ lam : 32|16@1+ (0.001,0) [0.6|1.6] "lambda" DASH,SENSORS,LOGGER
+ SG_ ign_adv : 48|16@1- (0.1,0) [-20|60] "deg" DASH,SENSORS,LOGGER
+
+BO_ 258 ENGINE3: 8 ECU
+ SG_ fuel_press : 0|16@1+ (0.01,0) [0|10] "bar" DASH,SENSORS,LOGGER
+ SG_ inj_pw : 16|16@1+ (0.01,0) [0|20] "ms" DASH,SENSORS,LOGGER
+ SG_ batt_v : 32|16@1+ (0.01,0) [8|16] "V" DASH,SENSORS,LOGGER
+ SG_ egt : 48|16@1+ (1,0) [0|1200] "degC" DASH,SENSORS,LOGGER
+
+BO_ 272 DRIVETRAIN: 8 ECU
+ SG_ gear : 0|8@1+ (1,0) [0|6] "" DASH,SENSORS,LOGGER
+ SG_ clutch_pos : 8|8@1+ (0.5,0) [0|100] "%" DASH,SENSORS,LOGGER
+ SG_ shift_active : 16|1@1+ (1,0) [0|1] "" DASH,SENSORS,LOGGER
+
+BO_ 273 WHEELSPEED: 8 SENSORS
+ SG_ ws_fl : 0|16@1+ (0.01,0) [0|300] "kph" ECU,DASH,LOGGER
+ SG_ ws_fr : 16|16@1+ (0.01,0) [0|300] "kph" ECU,DASH,LOGGER
+ SG_ ws_rl : 32|16@1+ (0.01,0) [0|300] "kph" ECU,DASH,LOGGER
+ SG_ ws_rr : 48|16@1+ (0.01,0) [0|300] "kph" ECU,DASH,LOGGER
+
+BO_ 288 CHASSIS1: 8 SENSORS
+ SG_ steer : 0|16@1- (0.1,0) [-270|270] "deg" ECU,DASH,LOGGER
+ SG_ brake_f : 16|16@1+ (0.1,0) [0|200] "bar" ECU,DASH,LOGGER
+ SG_ brake_r : 32|16@1+ (0.1,0) [0|200] "bar" ECU,DASH,LOGGER
+ SG_ apps : 48|16@1+ (0.1,0) [0|100] "%" ECU,DASH,LOGGER
+
+BO_ 289 SUSPENSION: 8 SENSORS
+ SG_ susp_fl : 0|16@1+ (0.01,0) [0|80] "mm" ECU,DASH,LOGGER
+ SG_ susp_fr : 16|16@1+ (0.01,0) [0|80] "mm" ECU,DASH,LOGGER
+ SG_ susp_rl : 32|16@1+ (0.01,0) [0|80] "mm" ECU,DASH,LOGGER
+ SG_ susp_rr : 48|16@1+ (0.01,0) [0|80] "mm" ECU,DASH,LOGGER
+
+BO_ 290 IMU: 8 SENSORS
+ SG_ ax : 0|16@1- (0.001,0) [-4|4] "g" ECU,DASH,LOGGER
+ SG_ ay : 16|16@1- (0.001,0) [-4|4] "g" ECU,DASH,LOGGER
+ SG_ az : 32|16@1- (0.001,0) [-4|4] "g" ECU,DASH,LOGGER
+ SG_ yaw_rate : 48|16@1- (0.01,0) [-200|200] "deg/s" ECU,DASH,LOGGER
+
+BO_ 291 GPS_POS: 8 SENSORS
+ SG_ lat : 0|32@1- (1e-07,0) [-90|90] "deg" ECU,DASH,LOGGER
+ SG_ lon : 32|32@1- (1e-07,0) [-180|180] "deg" ECU,DASH,LOGGER
+
+BO_ 292 GPS_MOTION: 8 SENSORS
+ SG_ gps_speed : 0|16@1+ (0.01,0) [0|300] "kph" ECU,DASH,LOGGER
+ SG_ gps_heading : 16|16@1+ (0.01,0) [0|360] "deg" ECU,DASH,LOGGER
+ SG_ gps_sats : 32|8@1+ (1,0) [0|40] "" ECU,DASH,LOGGER
+ SG_ gps_fix : 40|8@1+ (1,0) [0|5] "" ECU,DASH,LOGGER
+
+BO_ 304 TIRE_TEMP: 8 SENSORS
+ SG_ tt_fl : 0|16@1+ (0.1,0) [0|200] "degC" ECU,DASH,LOGGER
+ SG_ tt_fr : 16|16@1+ (0.1,0) [0|200] "degC" ECU,DASH,LOGGER
+ SG_ tt_rl : 32|16@1+ (0.1,0) [0|200] "degC" ECU,DASH,LOGGER
+ SG_ tt_rr : 48|16@1+ (0.1,0) [0|200] "degC" ECU,DASH,LOGGER
+
+BO_ 320 LAP: 8 SENSORS
+ SG_ lap : 0|8@1+ (1,0) [0|255] "" ECU,DASH,LOGGER
+
+CM_ SG_ 256 rpm "Engine speed";
+CM_ SG_ 256 tps "Throttle plate position";
+CM_ SG_ 256 map "Intake manifold absolute pressure";
+CM_ SG_ 256 ect "Engine coolant temperature";
+CM_ SG_ 256 iat "Intake air temperature";
+CM_ SG_ 257 oil_press "Oil pressure";
+CM_ SG_ 257 oil_temp "Oil temperature";
+CM_ SG_ 257 lam "Wideband lambda (1.0 = stoich)";
+CM_ SG_ 257 ign_adv "Ignition advance BTDC";
+CM_ SG_ 258 fuel_press "Fuel rail pressure";
+CM_ SG_ 258 inj_pw "Injector pulse width";
+CM_ SG_ 258 batt_v "Battery voltage";
+CM_ SG_ 258 egt "Exhaust gas temperature";
+CM_ SG_ 272 gear "Gear (0 = neutral)";
+CM_ SG_ 272 clutch_pos "Clutch lever position (0 = engaged)";
+CM_ SG_ 272 shift_active "Gearshift / ignition cut in progress";
+CM_ SG_ 273 ws_fl "Wheel speed front left";
+CM_ SG_ 273 ws_fr "Wheel speed front right";
+CM_ SG_ 273 ws_rl "Wheel speed rear left";
+CM_ SG_ 273 ws_rr "Wheel speed rear right";
+CM_ SG_ 288 steer "Steering wheel angle (+ = left)";
+CM_ SG_ 288 brake_f "Front brake line pressure";
+CM_ SG_ 288 brake_r "Rear brake line pressure";
+CM_ SG_ 288 apps "Accelerator pedal position";
+CM_ SG_ 289 susp_fl "Damper travel front left";
+CM_ SG_ 289 susp_fr "Damper travel front right";
+CM_ SG_ 289 susp_rl "Damper travel rear left";
+CM_ SG_ 289 susp_rr "Damper travel rear right";
+CM_ SG_ 290 ax "Longitudinal acceleration (+ = forward)";
+CM_ SG_ 290 ay "Lateral acceleration (+ = left turn)";
+CM_ SG_ 290 az "Vertical acceleration";
+CM_ SG_ 290 yaw_rate "Yaw rate (+ = CCW)";
+CM_ SG_ 291 lat "Latitude";
+CM_ SG_ 291 lon "Longitude";
+CM_ SG_ 292 gps_speed "GPS ground speed";
+CM_ SG_ 292 gps_heading "GPS heading (0 = north)";
+CM_ SG_ 292 gps_sats "Satellites in use";
+CM_ SG_ 292 gps_fix "Fix type (3 = 3D)";
+CM_ SG_ 304 tt_fl "Tire surface temp front left";
+CM_ SG_ 304 tt_fr "Tire surface temp front right";
+CM_ SG_ 304 tt_rl "Tire surface temp rear left";
+CM_ SG_ 304 tt_rr "Tire surface temp rear right";
+CM_ SG_ 320 lap "Lap counter (start/finish beacon)";
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 256 10;
+BA_ "GenMsgCycleTime" BO_ 257 20;
+BA_ "GenMsgCycleTime" BO_ 258 20;
+BA_ "GenMsgCycleTime" BO_ 272 20;
+BA_ "GenMsgCycleTime" BO_ 273 10;
+BA_ "GenMsgCycleTime" BO_ 288 10;
+BA_ "GenMsgCycleTime" BO_ 289 10;
+BA_ "GenMsgCycleTime" BO_ 290 10;
+BA_ "GenMsgCycleTime" BO_ 291 100;
+BA_ "GenMsgCycleTime" BO_ 292 100;
+BA_ "GenMsgCycleTime" BO_ 304 100;
+BA_ "GenMsgCycleTime" BO_ 320 10;

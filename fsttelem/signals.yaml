@@ -1,0 +1,126 @@
+# FST telemetry signal database - single source of truth.
+# Everything (simulator, logger, analysis, dashboard, DBC export, docs) is
+# generated from this file. Byte order is little-endian (Intel), bit 0 = LSB of byte 0.
+#
+# physical = raw * scale + offset
+# Optional alert limits: warn_lo / warn_hi / crit_lo / crit_hi
+
+bus:
+  bitrate: 500000
+  nodes: [ECU, DASH, SENSORS, LOGGER]
+
+messages:
+  - name: ENGINE1
+    id: 0x100
+    rate_hz: 100
+    sender: ECU
+    signals:
+      - {name: rpm,  start: 0,  length: 16, unit: rpm, min: 0, max: 12000, warn_hi: 10200, crit_hi: 10800, desc: Engine speed}
+      - {name: tps,  start: 16, length: 16, scale: 0.1, unit: "%", min: 0, max: 100, desc: Throttle plate position}
+      - {name: map,  start: 32, length: 16, scale: 0.1, unit: kPa, min: 0, max: 250, desc: Intake manifold absolute pressure}
+      - {name: ect,  start: 48, length: 8,  offset: -40, unit: degC, min: -40, max: 150, warn_hi: 100, crit_hi: 110, desc: Engine coolant temperature}
+      - {name: iat,  start: 56, length: 8,  offset: -40, unit: degC, min: -40, max: 150, warn_hi: 60, crit_hi: 75, desc: Intake air temperature}
+
+  - name: ENGINE2
+    id: 0x101
+    rate_hz: 50
+    sender: ECU
+    signals:
+      - {name: oil_press, start: 0,  length: 16, scale: 0.01, unit: bar, min: 0, max: 10, warn_lo: 1.0, crit_lo: 0.6, desc: Oil pressure}
+      - {name: oil_temp,  start: 16, length: 16, scale: 0.1, offset: -40, unit: degC, min: -40, max: 200, warn_hi: 120, crit_hi: 135, desc: Oil temperature}
+      - {name: lam,       start: 32, length: 16, scale: 0.001, unit: lambda, min: 0.6, max: 1.6, desc: Wideband lambda (1.0 = stoich)}
+      - {name: ign_adv,   start: 48, length: 16, signed: true, scale: 0.1, unit: deg, min: -20, max: 60, desc: Ignition advance BTDC}
+
+  - name: ENGINE3
+    id: 0x102
+    rate_hz: 50
+    sender: ECU
+    signals:
+      - {name: fuel_press, start: 0,  length: 16, scale: 0.01, unit: bar, min: 0, max: 10, warn_lo: 2.5, crit_lo: 2.0, desc: Fuel rail pressure}
+      - {name: inj_pw,     start: 16, length: 16, scale: 0.01, unit: ms, min: 0, max: 20, desc: Injector pulse width}
+      - {name: batt_v,     start: 32, length: 16, scale: 0.01, unit: V, min: 8, max: 16, warn_lo: 12.0, crit_lo: 11.0, warn_hi: 15.0, desc: Battery voltage}
+      - {name: egt,        start: 48, length: 16, unit: degC, min: 0, max: 1200, warn_hi: 950, crit_hi: 1020, desc: Exhaust gas temperature}
+
+  - name: DRIVETRAIN
+    id: 0x110
+    rate_hz: 50
+    sender: ECU
+    signals:
+      - {name: gear,         start: 0,  length: 8, unit: "", min: 0, max: 6, desc: Gear (0 = neutral)}
+      - {name: clutch_pos,   start: 8,  length: 8, scale: 0.5, unit: "%", min: 0, max: 100, desc: Clutch lever position (0 = engaged)}
+      - {name: shift_active, start: 16, length: 1, unit: "", min: 0, max: 1, desc: Gearshift / ignition cut in progress}
+
+  - name: WHEELSPEED
+    id: 0x111
+    rate_hz: 100
+    sender: SENSORS
+    signals:
+      - {name: ws_fl, start: 0,  length: 16, scale: 0.01, unit: kph, min: 0, max: 300, desc: Wheel speed front left}
+      - {name: ws_fr, start: 16, length: 16, scale: 0.01, unit: kph, min: 0, max: 300, desc: Wheel speed front right}
+      - {name: ws_rl, start: 32, length: 16, scale: 0.01, unit: kph, min: 0, max: 300, desc: Wheel speed rear left}
+      - {name: ws_rr, start: 48, length: 16, scale: 0.01, unit: kph, min: 0, max: 300, desc: Wheel speed rear right}
+
+  - name: CHASSIS1
+    id: 0x120
+    rate_hz: 100
+    sender: SENSORS
+    signals:
+      - {name: steer,   start: 0,  length: 16, signed: true, scale: 0.1, unit: deg, min: -270, max: 270, desc: Steering wheel angle (+ = left)}
+      - {name: brake_f, start: 16, length: 16, scale: 0.1, unit: bar, min: 0, max: 200, crit_hi: 160, desc: Front brake line pressure}
+      - {name: brake_r, start: 32, length: 16, scale: 0.1, unit: bar, min: 0, max: 200, crit_hi: 160, desc: Rear brake line pressure}
+      - {name: apps,    start: 48, length: 16, scale: 0.1, unit: "%", min: 0, max: 100, desc: Accelerator pedal position}
+
+  - name: SUSPENSION
+    id: 0x121
+    rate_hz: 100
+    sender: SENSORS
+    signals:
+      - {name: susp_fl, start: 0,  length: 16, scale: 0.01, unit: mm, min: 0, max: 80, desc: Damper travel front left}
+      - {name: susp_fr, start: 16, length: 16, scale: 0.01, unit: mm, min: 0, max: 80, desc: Damper travel front right}
+      - {name: susp_rl, start: 32, length: 16, scale: 0.01, unit: mm, min: 0, max: 80, desc: Damper travel rear left}
+      - {name: susp_rr, start: 48, length: 16, scale: 0.01, unit: mm, min: 0, max: 80, desc: Damper travel rear right}
+
+  - name: IMU
+    id: 0x122
+    rate_hz: 100
+    sender: SENSORS
+    signals:
+      - {name: ax,       start: 0,  length: 16, signed: true, scale: 0.001, unit: g, min: -4, max: 4, desc: Longitudinal acceleration (+ = forward)}
+      - {name: ay,       start: 16, length: 16, signed: true, scale: 0.001, unit: g, min: -4, max: 4, desc: Lateral acceleration (+ = left turn)}
+      - {name: az,       start: 32, length: 16, signed: true, scale: 0.001, unit: g, min: -4, max: 4, desc: Vertical acceleration}
+      - {name: yaw_rate, start: 48, length: 16, signed: true, scale: 0.01, unit: deg/s, min: -200, max: 200, desc: Yaw rate (+ = CCW)}
+
+  - name: GPS_POS
+    id: 0x123
+    rate_hz: 10
+    sender: SENSORS
+    signals:
+      - {name: lat, start: 0,  length: 32, signed: true, scale: 0.0000001, unit: deg, min: -90, max: 90, desc: Latitude}
+      - {name: lon, start: 32, length: 32, signed: true, scale: 0.0000001, unit: deg, min: -180, max: 180, desc: Longitude}
+
+  - name: GPS_MOTION
+    id: 0x124
+    rate_hz: 10
+    sender: SENSORS
+    signals:
+      - {name: gps_speed,   start: 0,  length: 16, scale: 0.01, unit: kph, min: 0, max: 300, desc: GPS ground speed}
+      - {name: gps_heading, start: 16, length: 16, scale: 0.01, unit: deg, min: 0, max: 360, desc: GPS heading (0 = north)}
+      - {name: gps_sats,    start: 32, length: 8,  unit: "", min: 0, max: 40, desc: Satellites in use}
+      - {name: gps_fix,     start: 40, length: 8,  unit: "", min: 0, max: 5, desc: Fix type (3 = 3D)}
+
+  - name: TIRE_TEMP
+    id: 0x130
+    rate_hz: 10
+    sender: SENSORS
+    signals:
+      - {name: tt_fl, start: 0,  length: 16, scale: 0.1, unit: degC, min: 0, max: 200, warn_hi: 110, desc: Tire surface temp front left}
+      - {name: tt_fr, start: 16, length: 16, scale: 0.1, unit: degC, min: 0, max: 200, warn_hi: 110, desc: Tire surface temp front right}
+      - {name: tt_rl, start: 32, length: 16, scale: 0.1, unit: degC, min: 0, max: 200, warn_hi: 110, desc: Tire surface temp rear left}
+      - {name: tt_rr, start: 48, length: 16, scale: 0.1, unit: degC, min: 0, max: 200, warn_hi: 110, desc: Tire surface temp rear right}
+
+  - name: LAP
+    id: 0x140
+    rate_hz: 100
+    sender: SENSORS
+    signals:
+      - {name: lap, start: 0, length: 8, unit: "", min: 0, max: 255, desc: Lap counter (start/finish beacon)}
