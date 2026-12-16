@@ -54,13 +54,15 @@ def simulate(
 
     # ---- speed vs. time for each lap (driver pace varies lap to lap) -----------------------
     s_parts, v_parts, lap_parts = [], [], []
-    for lap in range(1, laps + 1):
+    # one extra lap at the end is cut after a few seconds: the last timed lap is closed by a beacon
+    # and the log ends mid-lap, like a real session
+    for lap in range(1, laps + 2):
         pace = 0.955 if lap == 1 else rng.uniform(0.965, 0.995)
         v_s = np.minimum(prof.v, prof.v * pace * (1 + 0.018 * _smooth_noise(rng, ns, 15)))
         v_mid = 0.5 * (v_s + np.roll(v_s, -1))
         dts = track.ds / v_mid
         t_s = np.concatenate([[0.0], np.cumsum(dts)[:-1]])
-        tk = np.arange(0, dts.sum(), dt)
+        tk = np.arange(0, dts.sum() if lap <= laps else 3.0, dt)
         s_parts.append(np.interp(tk, t_s, track.s))
         v_parts.append(np.interp(tk, t_s, v_s))
         lap_parts.append(np.full(tk.size, lap))

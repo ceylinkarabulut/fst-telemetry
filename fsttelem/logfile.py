@@ -2,9 +2,12 @@
 
 Format (compatible with `candump -L`, SavvyCAN, python-can's CanutilsLogReader):
     (1699999999.123456) can0 100#AABBCCDD11223344
+
+Remote frames, CAN FD frames and unreadable lines are skipped (with a warning), not fatal.
 """
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -25,26 +28,54 @@ def write_log(path, ts, ids, words, channel: str = "can0") -> int:
     return len(ids)
 
 
+def _parse_line(line: str):
+    """One log line -> (t, id, 8-byte payload), or None if it is not a classic data frame."""
+    parts = line.split()
+    if len(parts) < 3 or "#" not in parts[2]:
+        return None
+    cid, data = parts[2].split("#", 1)
+    if data.startswith(("#", "R")):          # CAN FD (id##flags...) / remote frame
+        return None
+    payload = bytes.fromhex(data)
+    if len(payload) > 8:
+        return None
+    return float(parts[0].strip("()")), int(cid, 16), payload.ljust(8, b"\x00")
+
+
 def read_log(path):
     ts, ids, words = [], [], []
-    with Path(path).open("r", encoding="ascii") as f:
+    skipped = 0
+    with Path(path).open("r", encoding="ascii", errors="replace") as f:
         for line in f:
-            parts = line.split()
-            if len(parts) < 3 or "#" not in parts[2]:
+            if not line.strip():
                 continue
-            cid, data = parts[2].split("#", 1)
-            ts.append(float(parts[0][1:-1]))
-            ids.append(int(cid, 16))
-            words.append(bytes.fromhex(data).ljust(8, b"\x00")[:8])
+            try:
+                frame = _parse_line(line)
+            except ValueError:
+                frame = None
+            if frame is None:
+                skipped += 1
+                continue
+            ts.append(frame[0])
+            ids.append(frame[1])
+            words.append(frame[2])
+    if skipped:
+        warnings.warn(f"{path}: skipped {skipped} line(s) that are not classic CAN data frames")
+    ts = np.array(ts)
+    order = np.argsort(ts, kind="stable")    # candump on several interfaces is not always sorted
     return (
-        np.array(ts),
-        np.array(ids, dtype=np.int64),
-        np.frombuffer(b"".join(words), dtype="<u8").copy(),
+        ts[order],
+        np.array(ids, dtype=np.int64)[order],
+        np.frombuffer(b"".join(words), dtype="<u8")[order].copy(),
     )
 
 
 def decode(db: SignalDB, ts, ids, words, hz: int = 100) -> pd.DataFrame:
-    """Zero-order-hold every signal onto a common `hz` grid (what a logger/analysis tool shows)."""
+    """Zero-order-hold every signal onto a common `hz` grid (what a logger/analysis tool shows).
+
+    A value is only held for the message's timeout. When a message stops arriving (or has not
+    arrived yet) the signal is NaN, so a dead sensor never shows its last value as current.
+    """
     ts = np.asarray(ts)
     t0 = ts.min()
     grid = np.arange(0.0, ts.max() - t0, 1.0 / hz)
@@ -54,12 +85,16 @@ def decode(db: SignalDB, ts, ids, words, hz: int = 100) -> pd.DataFrame:
         if not sel.any():
             continue
         tm = ts[sel] - t0
-        idx = np.clip(np.searchsorted(tm, grid, side="right") - 1, 0, tm.size - 1)
+        last = np.searchsorted(tm, grid, side="right") - 1
+        idx = np.clip(last, 0, tm.size - 1)
+        lost = np.abs(grid - tm[idx]) > m.timeout    # also covers the time before the first frame
         for name, vals in m.decode(words[sel]).items():
             sig = db.signals[name]
-            if sig.scale == 1 and sig.offset == 0:
-                vals = vals.astype(np.int64)
-            cols[name] = vals[idx]
+            col = vals[idx].astype(float)
+            col[lost] = np.nan
+            if sig.scale == 1 and sig.offset == 0 and not lost.any():
+                col = col.astype(np.int64)
+            cols[name] = col
     df = pd.DataFrame(cols)
     df.attrs["hz"] = hz
     return df

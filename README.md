@@ -25,12 +25,12 @@ it only has to speak the same IDs.
 |---|---|
 | `signals.yaml` + `signals.py` | CAN signal database: bit layout, scale/offset, units, ranges, warn/critical limits. Vectorised encode/decode, overlap validation, **DBC export** (opens in SavvyCAN / CANalyzer) and Markdown docs. |
 | `sim.py`, `vehicle.py`, `track.py` | Point-mass vehicle with an MT-07-style torque curve, 6-speed gearbox, intake-restrictor power cap, quasi-steady-state lap simulation on a 824 m autocross track. Emits every channel, with per-lap driver variation and optional fault injection (`overheat`, `oilpress`, `lowvolt`). |
-| `logfile.py` | Reads/writes `candump -L` style logs `(timestamp) can0 100#AABB...` and decodes them onto a common 100 Hz grid. |
-| `analysis.py` | Lap table, distance-aligned traces (wheel-speed drift removed), delta-time against any reference lap, gear usage, session summary. |
-| `alerts.py` | Debounced alert episodes over a session, plus single-snapshot evaluation for live use. Limits come straight from the signal database. |
+| `logfile.py` | Reads/writes `candump -L` style logs `(timestamp) can0 100#AABB...` and decodes them onto a common 100 Hz grid. A signal whose message stops arriving goes NaN after the message timeout instead of holding its last value. Remote / CAN FD / broken lines are skipped with a warning. |
+| `analysis.py` | Lap table, distance-aligned traces (wheel-speed drift removed), delta-time against any reference lap, gear usage, session summary. The out-lap and the lap the log ends in are marked incomplete and never count as best lap. |
+| `alerts.py` | Debounced alert episodes over a session, plus single-snapshot evaluation for live use. Limits come straight from the signal database and can be gated (`when: rpm > 500`, so oil pressure does not alarm with the engine off). Lost data is reported as `STALE`. |
 | `dashboard.py` | Dash app: pit-wall live replay (track map, RPM gauge, pedals, engine health, alerts, tyre/suspension per corner, last 10 s) and a lap-analysis tab (lap table, channel overlay, delta-time, speed map, G-G diagram). |
 | `firmware/imu_node` | Reference ESP32 + MCP2515 + MPU6050 sketch that sends the `IMU` message (**untested on hardware**). |
-| `tests/` | 19 pytest tests: codec roundtrips, saturation, overlap detection, DBC export, simulator physics, log roundtrip, lap/delta maths, fault -> alert. |
+| `tests/` | 26 pytest tests: codec roundtrips, saturation, overlap detection, DBC export, simulator physics, log roundtrip, broken log lines, lost messages, partial laps, lap/delta maths, fault -> alert. Run on every push by GitHub Actions. |
 
 ## Quick start
 
@@ -55,12 +55,14 @@ pytest
 Example `analyze` output:
 
 ```
-session: 281 s, 6 laps, best lap 2 = 46.20 s, consistency (std) 0.68 s
+session: 284 s, 6 laps, best lap 2 = 46.19 s, consistency (std) 0.69 s
 
- lap  time_s  delta_best_s  v_max_kph  rpm_max  full_throttle_pct  braking_pct  ay_max_g  shifts
-   1   48.23          2.03     117.09     9784               9.14        28.70      1.52      29
-   2   46.20          0.00     122.75     9765              22.32        29.09      1.54      29
-   ...
+lap  time_s  delta_best_s  v_max_kph  rpm_max  full_throttle_pct  braking_pct  ay_max_g  shifts
+  1   48.24          2.05     117.12     9787               9.25        28.71      1.50      29
+  2   46.19          0.00     122.69     9785              22.36        29.08      1.54      29
+  ...
+ 7*    2.97           NaN     119.28     9339              15.49        41.75      1.41       1
+* out-lap or unfinished lap, not used for best lap / consistency
 ```
 
 ## Using it with the real car
@@ -77,6 +79,9 @@ DBC), edit `signals.yaml` to match - everything downstream follows.
   a signal cannot be added in one place and forgotten in another.
 - **Quantisation is real.** The simulator encodes frames with the same scale/offset/bit widths a node
   would use, so decode errors in the analysis are the errors you will see on the car.
+- **Lost data is visible.** Each message has a timeout (3 periods by default, `timeout_ms` to
+  override). After it the decoded signal is NaN, the dashboard shows `--` and the alert engine
+  reports `STALE`, so a dead sensor can not look like a healthy one.
 - **Seek without races.** The dashboard's playhead is advanced by a 10 Hz tick; seeks go through a
   separate store so an in-flight tick can never overwrite a jump to another lap.
 

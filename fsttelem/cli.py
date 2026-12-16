@@ -14,6 +14,7 @@ from .sim import FAULTS, simulate, to_frames
 
 def _fmt_laps(df: pd.DataFrame) -> str:
     t = analysis.lap_table(df)
+    t["lap"] = [f"{l}" if c else f"{l}*" for l, c in zip(t["lap"], t["complete"])]
     show = t[["lap", "time_s", "delta_best_s", "v_max_kph", "rpm_max", "full_throttle_pct",
               "braking_pct", "ay_max_g", "shifts", "ect_max"]]
     return show.to_string(index=False, float_format=lambda x: f"{x:.2f}")
@@ -37,6 +38,8 @@ def cmd_analyze(args) -> int:
     print(f"session: {s['duration_s']:.0f} s, {s['laps']} laps, best lap {s['best_lap']} = "
           f"{s['best_lap_s']:.2f} s, consistency (std) {s['consistency_s']:.2f} s\n")
     print(_fmt_laps(df))
+    if s["partial_laps"]:
+        print("* out-lap or unfinished lap, not used for best lap / consistency")
     print("\nGear usage (% of time):")
     print(analysis.gear_usage(df).round(1).to_string())
     ev = alerts.scan(db, df)

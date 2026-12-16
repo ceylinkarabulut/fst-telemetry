@@ -4,6 +4,8 @@
 #
 # physical = raw * scale + offset
 # Optional alert limits: warn_lo / warn_hi / crit_lo / crit_hi
+# Optional `when: "<signal> <op> <number>"` gates the limits (e.g. only while the engine runs).
+# Optional per-message `timeout_ms` (default 3 periods): no frame for that long = data lost.
 
 bus:
   bitrate: 500000
@@ -26,7 +28,7 @@ messages:
     rate_hz: 50
     sender: ECU
     signals:
-      - {name: oil_press, start: 0,  length: 16, scale: 0.01, unit: bar, min: 0, max: 10, warn_lo: 1.0, crit_lo: 0.6, desc: Oil pressure}
+      - {name: oil_press, start: 0,  length: 16, scale: 0.01, unit: bar, min: 0, max: 10, warn_lo: 1.0, crit_lo: 0.6, when: rpm > 500, desc: Oil pressure}
       - {name: oil_temp,  start: 16, length: 16, scale: 0.1, offset: -40, unit: degC, min: -40, max: 200, warn_hi: 120, crit_hi: 135, desc: Oil temperature}
       - {name: lam,       start: 32, length: 16, scale: 0.001, unit: lambda, min: 0.6, max: 1.6, desc: Wideband lambda (1.0 = stoich)}
       - {name: ign_adv,   start: 48, length: 16, signed: true, scale: 0.1, unit: deg, min: -20, max: 60, desc: Ignition advance BTDC}
@@ -36,7 +38,7 @@ messages:
     rate_hz: 50
     sender: ECU
     signals:
-      - {name: fuel_press, start: 0,  length: 16, scale: 0.01, unit: bar, min: 0, max: 10, warn_lo: 2.5, crit_lo: 2.0, desc: Fuel rail pressure}
+      - {name: fuel_press, start: 0,  length: 16, scale: 0.01, unit: bar, min: 0, max: 10, warn_lo: 2.5, crit_lo: 2.0, when: rpm > 500, desc: Fuel rail pressure}
       - {name: inj_pw,     start: 16, length: 16, scale: 0.01, unit: ms, min: 0, max: 20, desc: Injector pulse width}
       - {name: batt_v,     start: 32, length: 16, scale: 0.01, unit: V, min: 8, max: 16, warn_lo: 12.0, crit_lo: 11.0, warn_hi: 15.0, desc: Battery voltage}
       - {name: egt,        start: 48, length: 16, unit: degC, min: 0, max: 1200, warn_hi: 950, crit_hi: 1020, desc: Exhaust gas temperature}

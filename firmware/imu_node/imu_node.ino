@@ -63,7 +63,9 @@ void loop() {
   Wire.requestFrom(MPU_ADDR, (uint8_t)14);
   int16_t raw[7];
   for (int i = 0; i < 7; i++) {
-    raw[i] = (int16_t)((Wire.read() << 8) | Wire.read());   // ax ay az temp gx gy gz
+    uint8_t hi = Wire.read();                               // read order matters: high byte first,
+    uint8_t lo = Wire.read();                               // so no two Wire.read() in one expression
+    raw[i] = (int16_t)((hi << 8) | lo);                     // ax ay az temp gx gy gz
   }
 
   // Adjust the signs/axes here to match how the IMU is mounted on the car.
