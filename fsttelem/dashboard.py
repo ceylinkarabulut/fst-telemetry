@@ -17,7 +17,8 @@ from .signals import SignalDB
 BG, CARD, TEXT, MUTED = "#0f1419", "#171d26", "#e6e9ef", "#8b95a5"
 ACCENT, OK, WARN, CRIT = "#4cc9f0", "#3ddc84", "#ffb020", "#ff4d4f"
 PALETTE = ["#4cc9f0", "#f72585", "#b8f2a1", "#ffd166", "#c77dff", "#ff9e6d"]
-LEVEL_COLOR = {0: OK, 1: WARN, 2: CRIT}
+LEVEL_COLOR = {0: OK, 1: WARN, 2: CRIT, 3: MUTED}
+ALERT_COLOR = {"WARN": WARN, "CRIT": CRIT, "STALE": MUTED}
 
 CSS = f"""
 body {{ margin:0; background:{BG}; color:{TEXT}; font-family: Inter, Segoe UI, system-ui, sans-serif; }}
@@ -59,6 +60,11 @@ def _local_xy(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     return x, y
 
 
+def _fmt(x, spec: str = "{:.0f}") -> str:
+    """Format a value, '--' when there is no data."""
+    return "--" if pd.isna(x) else spec.format(x)
+
+
 def _card(title: str, child, **style) -> html.Div:
     return html.Div(className="card", style=style, children=[html.H3(title), child])
 
@@ -69,9 +75,10 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
     df["speed_kph"] = (df["ws_fl"] + df["ws_fr"]) / 2
     df["x"], df["y"] = _local_xy(df)
     laps = analysis.lap_table(df)
+    timed = laps[laps["complete"]]
     best = analysis.best_lap(df)
     lap_start = {int(l): int(i) for l, i in df.reset_index().groupby("lap")["index"].first().items()}
-    ref_len = float(np.sum(analysis.speed_ms(df[df["lap"] == best])) / hz)
+    ref_len = float(np.nansum(analysis.speed_ms(df[df["lap"] == best])) / hz)
     events = alert_mod.scan(db, df)
     n = len(df)
 
@@ -130,7 +137,8 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
         ]),
     ])
 
-    laps_opts = [{"label": f"Lap {int(l)}  ({t:.2f} s)", "value": int(l)} for l, t in zip(laps["lap"], laps["time_s"])]
+    # only complete laps can be aligned by distance / compared against the best lap
+    laps_opts = [{"label": f"Lap {int(l)}  ({t:.2f} s)", "value": int(l)} for l, t in zip(timed["lap"], timed["time_s"])]
     analysis_panel = html.Div(id="panel-analysis", style={"display": "none"}, children=[
         html.Div(className="row", style={"gridTemplateColumns": "1fr"}, children=[
             _card("Laps", dash_table.DataTable(
@@ -149,7 +157,7 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
             )),
         ]),
         html.Div(className="controls", children=[
-            dcc.Dropdown(id="an-laps", multi=True, options=laps_opts, value=sorted({best, int(laps['lap'].iloc[-1])}),
+            dcc.Dropdown(id="an-laps", multi=True, options=laps_opts, value=sorted({best, int(timed['lap'].iloc[-1])}),
                          style={"width": 360, "color": "#111"}),
             dcc.Dropdown(id="an-chan", clearable=False, options=[{"label": v, "value": k} for k, v in channels.items()],
                          value="speed_kph", style={"width": 260, "color": "#111"}),
@@ -172,8 +180,7 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
                 data=events.round(1).to_dict("records") if len(events) else [],
                 style_header={"backgroundColor": "#10151c", "color": MUTED, "border": "0", "fontSize": 12},
                 style_cell={"backgroundColor": CARD, "color": TEXT, "border": "0", "textAlign": "left", "padding": "6px 10px"},
-                style_data_conditional=[{"if": {"filter_query": '{level} = "CRIT"'}, "color": CRIT},
-                                        {"if": {"filter_query": '{level} = "WARN"'}, "color": WARN}],
+                style_data_conditional=[{"if": {"filter_query": f'{{level}} = "{k}"'}, "color": c} for k, c in ALERT_COLOR.items()],
                 page_size=8,
             ) if len(events) else html.Div("No alerts in this session.", className="sub")),
         ]),
@@ -181,7 +188,7 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
 
     app.layout = html.Div(className="wrap", children=[
         html.H1("FST Telemetry"),
-        html.Div(f"{n / hz:.0f} s session - {len(laps)} laps - best lap {laps['time_s'].min():.2f} s - "
+        html.Div(f"{n / hz:.0f} s session - {len(timed)} laps - best lap {timed['time_s'].min():.2f} s - "
                  f"{len(events)} alert episode(s)", className="sub"),
         dcc.Tabs(id="tabs", value="live", style={"marginTop": "12px"}, children=[
             dcc.Tab(label="Live replay", value="live", className="tab", selected_className="tab--selected"),
@@ -240,17 +247,17 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
     def _render(state):
         pos = int(min(max(state["pos"], 0), n - 1))
         r = df.iloc[pos]
-        lap = int(r["lap"])
-        lap_t = (pos - lap_start[lap]) / hz
+        lap = None if pd.isna(r["lap"]) else int(r["lap"])
+        lap_t = (pos - lap_start[lap]) / hz if lap in lap_start else float("nan")
 
         def kpi(label, value, unit=""):
             return html.Div(className="card kpi", children=[
                 html.H3(label), html.Div(value, className="v"), html.Div(unit, className="u")])
 
         kpis = [
-            kpi("Speed", f"{r['speed_kph']:.0f}", "km/h"), kpi("Engine", f"{r['rpm']:.0f}", "rpm"),
-            kpi("Gear", "N" if r["gear"] == 0 else f"{int(r['gear'])}", "shifting" if r["shift_active"] else ""),
-            kpi("Lap", f"{lap}", f"{lap_t:.1f} s"), kpi("Steering", f"{r['steer']:+.0f}", "deg"),
+            kpi("Speed", _fmt(r["speed_kph"]), "km/h"), kpi("Engine", _fmt(r["rpm"]), "rpm"),
+            kpi("Gear", "N" if r["gear"] == 0 else _fmt(r["gear"]), "shifting" if r["shift_active"] == 1 else ""),
+            kpi("Lap", _fmt(lap, "{}"), _fmt(lap_t, "{:.1f} s")), kpi("Steering", _fmt(r["steer"], "{:+.0f}"), "deg"),
         ]
 
         # track map
@@ -265,7 +272,7 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
         # rpm gauge
         fig_rpm = _fig(190)
         fig_rpm.add_trace(go.Indicator(
-            mode="gauge+number", value=float(r["rpm"]), number=dict(suffix=" rpm", valueformat=",.0f", font=dict(size=26)),
+            mode="gauge+number", value=0.0 if pd.isna(r["rpm"]) else float(r["rpm"]), number=dict(suffix=" rpm", valueformat=",.0f", font=dict(size=26)),
             gauge=dict(axis=dict(range=[0, 12000], tickwidth=1), bar=dict(color=ACCENT), bgcolor="#10151c",
                        steps=[dict(range=[0, 9000], color="#1b2430"), dict(range=[9000, 10200], color="#4a3b12"),
                               dict(range=[10200, 12000], color="#4a1d1f")]),
@@ -274,23 +281,23 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
 
         # pedals
         fig_ped = _fig(120)
-        fig_ped.add_trace(go.Bar(y=["Throttle"], x=[r["apps"]], orientation="h", marker_color=OK, width=0.5))
-        fig_ped.add_trace(go.Bar(y=["Brake"], x=[min(r["brake_f"] / 60 * 100, 100)], orientation="h", marker_color=CRIT, width=0.5,
-                                 text=[f"{r['brake_f']:.0f} bar"], textposition="inside"))
+        fig_ped.add_trace(go.Bar(y=["Throttle"], x=[0 if pd.isna(r["apps"]) else r["apps"]], orientation="h", marker_color=OK, width=0.5))
+        fig_ped.add_trace(go.Bar(y=["Brake"], x=[0 if pd.isna(r["brake_f"]) else min(r["brake_f"] / 60 * 100, 100)], orientation="h",
+                                 marker_color=CRIT, width=0.5, text=[_fmt(r["brake_f"], "{:.0f} bar")], textposition="inside"))
         fig_ped.update_layout(showlegend=False, xaxis=dict(range=[0, 100], title=None), margin=dict(l=60, r=12, t=4, b=22), bargap=0.3)
 
         # health + alerts
         snap = {k: float(r[k]) for k in db.signals if k in r.index}
         active = alert_mod.evaluate(db, snap)
-        level_of = {a.signal: (2 if a.level == "CRIT" else 1) for a in active}
+        level_of = {a.signal: {"WARN": 1, "CRIT": 2, "STALE": 3}[a.level] for a in active}
         health_items = [("Coolant", "ect", "{:.0f} degC"), ("Oil temp", "oil_temp", "{:.0f} degC"),
                         ("Oil pressure", "oil_press", "{:.1f} bar"), ("Fuel pressure", "fuel_press", "{:.2f} bar"),
                         ("Battery", "batt_v", "{:.1f} V"), ("Lambda", "lam", "{:.2f}"), ("EGT", "egt", "{:.0f} degC"),
                         ("Intake air", "iat", "{:.0f} degC")]
         health = [html.Div(className="pill", children=[
             html.Span(label, style={"color": MUTED}),
-            html.B(fmt.format(r[key]), style={"color": LEVEL_COLOR[level_of.get(key, 0)]})]) for label, key, fmt in health_items]
-        alert_children = ([html.Div(str(a), className="pill", style={"color": LEVEL_COLOR[2 if a.level == "CRIT" else 1]}) for a in active]
+            html.B(_fmt(r[key], fmt), style={"color": LEVEL_COLOR[level_of.get(key, 0)]})]) for label, key, fmt in health_items]
+        alert_children = ([html.Div(str(a), className="pill", style={"color": ALERT_COLOR[a.level]}) for a in active]
                           or [html.Div("All systems nominal", className="pill", style={"color": OK})])
 
         # scrolling chart
@@ -309,8 +316,8 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
         def corner(name, ws, tire, susp):
             return html.Div(className="pill", style={"flexDirection": "column", "gap": "2px"}, children=[
                 html.Span(name, style={"color": MUTED, "fontSize": 11}),
-                html.B(f"{tire:.0f} degC tire", style={"color": LEVEL_COLOR[1 if tire > 110 else 0]}),
-                html.Span(f"{susp:.0f} mm travel"), html.Span(f"{ws:.0f} km/h")])
+                html.B(_fmt(tire, "{:.0f} degC tire"), style={"color": LEVEL_COLOR[1 if tire > 110 else 0]}),
+                html.Span(_fmt(susp, "{:.0f} mm travel")), html.Span(_fmt(ws, "{:.0f} km/h"))])
 
         corners = html.Div(style={"display": "grid", "gridTemplateColumns": "1fr 1fr", "gap": "8px"}, children=[
             corner("FRONT LEFT", r["ws_fl"], r["tt_fl"], r["susp_fl"]), corner("FRONT RIGHT", r["ws_fr"], r["tt_fr"], r["susp_fr"]),

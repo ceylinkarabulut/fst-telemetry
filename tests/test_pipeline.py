@@ -72,9 +72,12 @@ def test_lap_times_and_best_lap(db, session, tmp_path):
     logfile.write_log(path, ts, ids, words)
     dec = logfile.load(path, db)
     table = analysis.lap_table(dec)
-    assert list(table["lap"]) == [1, 2, 3, 4]
-    assert table["time_s"].between(40, 60).all()
-    assert analysis.best_lap(dec) == int(table.loc[table["time_s"].idxmin(), "lap"])
+    # 4 timed laps, then the log ends a few seconds into lap 5
+    assert list(table["lap"]) == [1, 2, 3, 4, 5]
+    assert list(table["complete"]) == [True, True, True, True, False]
+    assert table.loc[table["complete"], "time_s"].between(40, 60).all()
+    timed = table[table["complete"]]
+    assert analysis.best_lap(dec) == int(timed.loc[timed["time_s"].idxmin(), "lap"])
     # delta of a lap against itself is zero, and the final delta equals the lap-time gap
     best = analysis.best_lap(dec)
     assert np.allclose(analysis.delta_time(dec, best, best)["delta_s"], 0)
@@ -111,3 +114,53 @@ def test_shifts_happen_only_at_sensible_rpm(db, session):
     assert upshifts.size > 0
     assert (df["rpm"].to_numpy()[upshifts - 1] > 0.95 * cfg.shift_up_rpm).all()
     assert df["rpm"].max() <= cfg.rev_limit
+
+
+def test_unfinished_lap_is_never_the_best_lap(db, session):
+    df, (ts, ids, words) = session
+    # cut the log 10 s into lap 3
+    t_lap3 = ts[ids == db.by_name["LAP"].id][np.flatnonzero(df["lap"].to_numpy() == 3)[0]]
+    keep = ts < t_lap3 + 10
+    dec = logfile.decode(db, ts[keep], ids[keep], words[keep])
+    table = analysis.lap_table(dec)
+    assert list(table["complete"]) == [True, True, False]
+    assert analysis.best_lap(dec) in (1, 2)
+    assert np.isnan(table["delta_best_s"].iloc[-1])
+
+
+def test_lost_message_goes_nan_instead_of_holding_last_value(db, session):
+    _, (ts, ids, words) = session
+    eng = db.by_name["ENGINE1"]
+    t_cut = ts[0] + 60
+    keep = ~((ids == eng.id) & (ts > t_cut))
+    dec = logfile.decode(db, ts[keep], ids[keep], words[keep])
+    t_rel = t_cut - ts[0]
+    before = dec[dec["t"] < t_rel - 1]
+    after = dec[dec["t"] > t_rel + eng.timeout]
+    assert before[["rpm", "ect"]].notna().all().all()
+    assert after["rpm"].isna().all() and after["ect"].isna().all()
+    assert after["ws_fl"].notna().all()          # other messages are not affected
+    ev = alerts.scan(db, dec)
+    stale = ev[ev["level"] == "STALE"]
+    assert {"rpm", "ect", "tps", "map", "iat"} <= set(stale["signal"])
+    assert (stale["t_start"] >= t_rel).all()
+
+
+def test_oil_pressure_alert_only_while_engine_runs(db):
+    assert alerts.evaluate(db, {"oil_press": 0.0, "rpm": 0.0}) == []
+    out = alerts.evaluate(db, {"oil_press": 0.3, "rpm": 4000.0})
+    assert [(a.signal, a.level) for a in out] == [("oil_press", "CRIT")]
+    # no rpm -> engine state unknown -> no oil pressure alarm either
+    assert alerts.evaluate(db, {"oil_press": 0.0}) == []
+
+
+def test_live_evaluation_reports_lost_signals(db):
+    out = alerts.evaluate(db, {"ect": float("nan"), "rpm": 7000.0})
+    assert [(a.signal, a.level) for a in out] == [("ect", "STALE")]
+
+
+def test_warn_that_turns_critical_is_one_episode(db):
+    df = simulate(laps=5, seed=2, fault="overheat")
+    ev = alerts.scan(db, df)
+    ect = ev[ev["signal"] == "ect"]
+    assert len(ect) == 1 and ect["level"].iloc[0] == "CRIT"

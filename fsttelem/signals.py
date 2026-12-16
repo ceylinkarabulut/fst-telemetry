@@ -27,6 +27,7 @@ class Signal:
     crit_lo: Optional[float] = None
     crit_hi: Optional[float] = None
     desc: str = ""
+    when: str = ""         # alert limits only apply while this holds, e.g. "rpm > 500"
     message: str = ""
 
     @property
@@ -64,6 +65,12 @@ class Message:
     sender: str
     signals: tuple[Signal, ...]
     dlc: int = 8
+    timeout_ms: Optional[float] = None
+
+    @property
+    def timeout(self) -> float:
+        """Seconds without a frame before the message counts as lost (default: 3 periods)."""
+        return self.timeout_ms / 1000 if self.timeout_ms is not None else 3.0 / self.rate_hz
 
     def encode(self, values: Mapping[str, object]) -> np.ndarray:
         """Vectorised encode: dict of physical values (scalars or arrays) -> uint64 frame words."""
@@ -90,6 +97,17 @@ class Message:
         return {k: float(v[0]) for k, v in self.decode(word).items()}
 
 
+OPS = {">": np.greater, ">=": np.greater_equal, "<": np.less, "<=": np.less_equal}
+
+
+def parse_when(expr: str) -> tuple[str, str, float]:
+    """'rpm > 500' -> ('rpm', '>', 500.0)"""
+    parts = expr.split()
+    if len(parts) != 3 or parts[1] not in OPS:
+        raise ValueError(f"bad condition {expr!r}, expected '<signal> <op> <number>'")
+    return parts[0], parts[1], float(parts[2])
+
+
 class SignalDB:
     def __init__(self, messages: Sequence[Message], bitrate: int, nodes: Sequence[str]):
         self.messages = tuple(messages)
@@ -107,7 +125,8 @@ class SignalDB:
         messages = []
         for m in raw["messages"]:
             sigs = tuple(Signal(message=m["name"], **s) for s in m["signals"])
-            messages.append(Message(m["name"], int(m["id"]), float(m["rate_hz"]), m["sender"], sigs, m.get("dlc", 8)))
+            messages.append(Message(m["name"], int(m["id"]), float(m["rate_hz"]), m["sender"], sigs,
+                                    m.get("dlc", 8), m.get("timeout_ms")))
         bus = raw.get("bus", {})
         return cls(messages, bus.get("bitrate", 500000), bus.get("nodes", []))
 
@@ -131,6 +150,9 @@ class SignalDB:
                 used |= bits
             if m.sender not in self.nodes:
                 raise ValueError(f"{m.name}: unknown sender {m.sender!r}")
+        for s in self.signals.values():
+            if s.when and parse_when(s.when)[0] not in self.signals:
+                raise ValueError(f"{s.name}: 'when' refers to unknown signal")
 
     # ------------------------------------------------------------------ helpers
     def decode_frame(self, can_id: int, data: bytes) -> dict[str, float]:
@@ -182,7 +204,8 @@ class SignalDB:
         ]
         for m in self.messages:
             lines += [
-                f"## {m.name} (0x{m.id:03X}) - {m.rate_hz:g} Hz - sent by {m.sender}",
+                f"## {m.name} (0x{m.id:03X}) - {m.rate_hz:g} Hz - sent by {m.sender} - "
+                f"timeout {m.timeout * 1000:g} ms",
                 "",
                 "| Signal | Bits | Type | Scale | Offset | Unit | Range | Warn | Critical | Description |",
                 "|---|---|---|---|---|---|---|---|---|---|",
@@ -200,7 +223,8 @@ class SignalDB:
                 typ = ("s" if s.signed else "u") + str(s.length)
                 lines.append(
                     f"| `{s.name}` | {s.start}..{s.start + s.length - 1} | {typ} | {s.scale:g} | "
-                    f"{s.offset:g} | {s.unit} | {rng} | {warn} | {crit} | {s.desc} |"
+                    f"{s.offset:g} | {s.unit} | {rng} | {warn} | {crit} | {s.desc}"
+                    f"{f' (limits only when {s.when})' if s.when else ''} |"
                 )
             lines.append("")
         return "\n".join(lines)
