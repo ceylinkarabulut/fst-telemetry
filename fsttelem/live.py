@@ -15,7 +15,7 @@ from . import logfile
 from .signals import SignalDB
 
 class LiveBuffer:
-    """Thread-safe store of recent frames.
+    """Thread-safe store of recent frames plus lap timing.
 
     Time is "car time": the timestamps on the frames. `now()` is the newest frame time plus the
     wall time since it arrived, so a silent bus still moves the clock forward and goes STALE.
@@ -34,6 +34,11 @@ class LiveBuffer:
         self._last_wall = 0.0
         self.frames = 0
         self._rate: list[tuple[float, int]] = []    # (wall time, frame count) for frames/s
+        lap_msg = [m for m in db.messages if any(s.name == "lap" for s in m.signals)]
+        self._lap_msg = lap_msg[0] if lap_msg else None
+        self.lap: int | None = None
+        self.lap_start: dict[int, float] = {}
+        self.lap_times: dict[int, float] = {}
 
     def push(self, ts, ids, words) -> None:
         ts = np.asarray(ts, dtype=float)
@@ -51,6 +56,37 @@ class LiveBuffer:
             self._rate = [r for r in self._rate if wall - r[0] <= 2.0]
             cut = self._last_t - self.keep_s
             self._chunks = [c for c in self._chunks if c[0].max() >= cut]
+            self._track_laps(ts, ids, words)
+
+    def _track_laps(self, ts, ids, words) -> None:
+        if self._lap_msg is None:
+            return
+        sel = ids == self._lap_msg.id
+        if not sel.any():
+            return
+        for t, lap in zip(ts[sel], self._lap_msg.decode(words[sel])["lap"]):
+            lap = int(lap)
+            if lap == self.lap:
+                continue
+            # only a lap whose start we saw gets a time
+            if self.lap is not None:
+                if self.lap in self.lap_start and self.lap > 0:
+                    self.lap_times[self.lap] = float(t) - self.lap_start[self.lap]
+                self.lap_start[lap] = float(t)
+            self.lap = lap
+
+    def lap_info(self) -> tuple[int | None, float, float, float]:
+        """(current lap, time into it, last lap time, best lap time). NaN where unknown."""
+        now = self.now()
+        with self._lock:
+            lap = self.lap
+            start = self.lap_start.get(lap) if lap is not None else None
+            times = dict(self.lap_times)
+        nan = float("nan")
+        into = now - start if start is not None and now is not None else nan
+        last = times[max(times)] if times else nan
+        best = min(times.values()) if times else nan
+        return lap, into, last, best
 
     def now(self) -> float | None:
         with self._lock:

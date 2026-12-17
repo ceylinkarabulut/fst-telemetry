@@ -3,6 +3,7 @@ import time
 import numpy as np
 import pytest
 
+from fsttelem import analysis, logfile
 from fsttelem.live import LiveBuffer
 from fsttelem.sim import simulate, to_frames
 from fsttelem.signals import SignalDB
@@ -32,6 +33,19 @@ def test_window_matches_offline_decode(db, frames):
         msg = db.by_name[db.signals[name].message]
         k = np.flatnonzero((ids == msg.id) & (ts <= last["t"] + 1e-9))[-1]
         assert last[name] == pytest.approx(msg.decode(words[k])[name][0], abs=1e-6)
+
+
+def test_lap_times_match_lap_table(db, frames):
+    df, (ts, ids, words) = frames
+    buf = LiveBuffer(db)
+    buf.push(ts, ids, words)
+    laps = analysis.lap_table(logfile.decode(db, ts, ids, words))
+    timed = laps[laps["complete"]]
+    # the buffer never saw lap 1 start (the log begins in it), so it cannot time it
+    timed = timed[timed["lap"] > 1]
+    assert sorted(buf.lap_times) == timed["lap"].tolist()
+    for lap, t in zip(timed["lap"], timed["time_s"]):
+        assert buf.lap_times[lap] == pytest.approx(t, abs=0.02)
 
 
 def test_quiet_bus_goes_stale(db, frames):
