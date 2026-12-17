@@ -63,6 +63,35 @@ def cmd_dashboard(args) -> int:
     return 0
 
 
+def cmd_live(args) -> int:
+    from .dashboard import build_live_app
+    from .live import CanBus, LiveBuffer, LogReplay, Stdin
+
+    db = SignalDB.load()
+    if args.can:
+        buf = LiveBuffer(db)
+        src = CanBus(buf, args.can, interface=args.interface, bitrate=args.bitrate, record=args.record)
+    elif args.source == "-":
+        buf = LiveBuffer(db)
+        src = Stdin(buf, record=args.record)
+    elif args.source:
+        buf = LiveBuffer(db, speed=args.speed)
+        src = LogReplay(buf, args.source, speed=args.speed, loop=args.loop, record=args.record)
+    else:
+        print("give a log file, '-' for stdin, or --can CHANNEL", file=sys.stderr)
+        return 2
+    src.start()
+    app = build_live_app(buf, db, src)
+    print(f"live view of {src.name_str} on http://127.0.0.1:{args.port}")
+    if args.record:
+        print(f"recording frames to {args.record}")
+    try:
+        app.run(host="127.0.0.1", port=args.port, debug=False)
+    finally:
+        src.stop()
+    return 0
+
+
 def cmd_export_dbc(args) -> int:
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(SignalDB.load().to_dbc(), encoding="utf-8")
@@ -97,6 +126,17 @@ def main(argv=None) -> int:
     s.add_argument("log")
     s.add_argument("--port", type=int, default=8050)
     s.set_defaults(func=cmd_dashboard)
+
+    s = sub.add_parser("live", help="live pit-wall view from a CAN bus, stdin or a log played in real time")
+    s.add_argument("source", nargs="?", help="log file to play back, or '-' for candump -L on stdin")
+    s.add_argument("--can", metavar="CHANNEL", help="read a real bus with python-can, e.g. can0")
+    s.add_argument("--interface", default="socketcan", help="python-can interface (socketcan, pcan, slcan, ...)")
+    s.add_argument("--bitrate", type=int, help="bus bitrate, for interfaces that set it themselves")
+    s.add_argument("--speed", type=float, default=1.0, help="playback speed for a log file")
+    s.add_argument("--loop", action="store_true", help="restart the log file when it ends")
+    s.add_argument("--record", metavar="LOG", help="also write every frame to a candump log")
+    s.add_argument("--port", type=int, default=8050)
+    s.set_defaults(func=cmd_live)
 
     s = sub.add_parser("export-dbc", help="export the signal database as a Vector DBC file")
     s.add_argument("--out", default="docs/fst.dbc")
