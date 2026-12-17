@@ -28,16 +28,17 @@ it only has to speak the same IDs.
 | `logfile.py` | Reads/writes `candump -L` style logs `(timestamp) can0 100#AABB...` and decodes them onto a common 100 Hz grid. A signal whose message stops arriving goes NaN after the message timeout instead of holding its last value. Remote / CAN FD / broken lines are skipped with a warning. |
 | `analysis.py` | Lap table, distance-aligned traces (wheel-speed drift removed), delta-time against any reference lap, gear usage, session summary. The out-lap and the lap the log ends in are marked incomplete and never count as best lap. |
 | `alerts.py` | Debounced alert episodes over a session, plus single-snapshot evaluation for live use. Limits come straight from the signal database and can be gated (`when: rpm > 500`, so oil pressure does not alarm with the engine off). Lost data is reported as `STALE`. |
-| `dashboard.py` | Dash app: pit-wall live replay (track map, RPM gauge, pedals, engine health, alerts, tyre/suspension per corner, last 10 s) and a lap-analysis tab (lap table, channel overlay, delta-time, speed map, G-G diagram). |
+| `live.py` | Live mode: reads frames from a real bus (python-can: SocketCAN, PCAN, slcan, ...), from `candump -L` on stdin, or from a log played in real time. Keeps the last 60 s, times laps from the beacon and can record everything it sees to a log. |
+| `dashboard.py` | Dash app: pit-wall live replay (track map, RPM gauge, pedals, engine health, alerts, tyre/suspension per corner, last 10 s) and a lap-analysis tab (lap table, channel overlay, delta-time, speed map, G-G diagram). The same pit-wall view runs on live data, with frames/s, last/best lap and a warning when the bus goes quiet. |
 | `firmware/imu_node` | Reference ESP32 + MCP2515 + MPU6050 sketch that sends the `IMU` message (**untested on hardware**). |
-| `tests/` | 26 pytest tests: codec roundtrips, saturation, overlap detection, DBC export, simulator physics, log roundtrip, broken log lines, lost messages, partial laps, lap/delta maths, fault -> alert. Run on every push by GitHub Actions. |
+| `tests/` | 31 pytest tests: codec roundtrips, saturation, overlap detection, DBC export, simulator physics, log roundtrip, broken log lines, lost messages, partial laps, lap/delta maths, fault -> alert, live buffer, stdin and python-can sources. Run on every push by GitHub Actions. |
 
 ## Quick start
 
 ```bash
 python -m venv .venv
 .venv/Scripts/activate        # Windows  (Linux/macOS: source .venv/bin/activate)
-pip install -e ".[dev]"
+pip install -e ".[dev,live]"     # live extra = python-can, only needed for a real bus
 
 python -m fsttelem simulate --laps 6 --out data/session.log
 python -m fsttelem analyze data/session.log
@@ -46,6 +47,9 @@ python -m fsttelem dashboard data/session.log        # http://127.0.0.1:8050
 # demo the alert system
 python -m fsttelem simulate --laps 6 --fault overheat --out data/fault.log
 python -m fsttelem dashboard data/fault.log
+
+# live view, no hardware needed: play a log back in real time
+python -m fsttelem live data/fault.log --speed 2 --loop
 
 python -m fsttelem export-dbc        # docs/fst.dbc
 python -m fsttelem export-docs       # docs/SIGNALS.md
@@ -67,8 +71,17 @@ lap  time_s  delta_best_s  v_max_kph  rpm_max  full_throttle_pct  braking_pct  a
 
 ## Using it with the real car
 
-1. Log the bus with SocketCAN: `candump -L can0 > data/session.log` (or python-can's `Logger`).
-2. `python -m fsttelem dashboard data/session.log`.
+Live, on the pit wall:
+
+```bash
+python -m fsttelem live --can can0 --record data/session.log            # SocketCAN
+python -m fsttelem live --can PCAN_USBBUS1 --interface pcan --bitrate 500000
+candump -L can0 | python -m fsttelem live -                             # no python-can needed
+```
+
+After the session, `python -m fsttelem dashboard data/session.log` opens the recorded log for lap
+analysis. Signals are marked lost with the same per-message timeouts as offline, so a sensor that
+drops out shows `--` and `STALE` while the car is still running.
 
 If the real ECU's CAN output differs from the database (most aftermarket ECUs ship their own
 DBC), edit `signals.yaml` to match - everything downstream follows.
@@ -97,7 +110,8 @@ DBC), edit `signals.yaml` to match - everything downstream follows.
 
 ## Roadmap
 
-- [ ] Live mode: read frames from a SocketCAN/serial source instead of replaying a file
+- [x] Live mode: read frames from a SocketCAN/serial source instead of replaying a file
+- [ ] Hysteresis for live alerts, so a value sitting on a limit does not flicker
 - [ ] GPS start/finish line detection and sector times
 - [ ] LoRa / 4G downlink node and packet-loss statistics
 - [ ] Shift-quality and launch analysis from `shift_active`, `rpm` and `ax`
