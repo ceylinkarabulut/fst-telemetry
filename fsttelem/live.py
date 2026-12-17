@@ -5,6 +5,7 @@ reads from the buffer, so it never blocks on the bus.
 """
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from pathlib import Path
@@ -181,3 +182,38 @@ class LogReplay(Source):
                 break
             shift += span    # keep time increasing so lap timing is not confused
         self.close()
+
+
+class Stdin(Source):
+    """Reads `candump -L` lines from stdin, e.g. `candump -L can0 | fsttelem live -`."""
+
+    name_str = "stdin"
+
+    def __init__(self, buf: LiveBuffer, stream=None, **kw):
+        super().__init__(buf, **kw)
+        self.stream = stream or sys.stdin
+
+    def run(self) -> None:
+        batch: list[tuple] = []
+        last_flush = time.monotonic()
+        for line in self.stream:
+            if self.stop_event.is_set():
+                break
+            try:
+                frame = logfile._parse_line(line)
+            except ValueError:
+                frame = None
+            if frame is not None:
+                batch.append(frame)
+            if batch and (len(batch) >= 200 or time.monotonic() - last_flush > 0.05):
+                self._flush(batch)
+                batch, last_flush = [], time.monotonic()
+        if batch:
+            self._flush(batch)
+        self.close()
+
+    def _flush(self, batch) -> None:
+        ts = [f[0] for f in batch]
+        ids = [f[1] for f in batch]
+        words = np.frombuffer(b"".join(f[2] for f in batch), dtype="<u8")
+        self.emit(ts, ids, words)

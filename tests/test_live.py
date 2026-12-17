@@ -1,10 +1,11 @@
+import io
 import time
 
 import numpy as np
 import pytest
 
 from fsttelem import analysis, logfile
-from fsttelem.live import LiveBuffer
+from fsttelem.live import LiveBuffer, Stdin
 from fsttelem.sim import simulate, to_frames
 from fsttelem.signals import SignalDB
 
@@ -60,3 +61,14 @@ def test_quiet_bus_goes_stale(db, frames):
     buf.now = lambda: ts[19999] + 100.0
     w = buf.window(5)
     assert len(w) == 1 and w.drop(columns="t").isna().all(axis=None)
+
+
+def test_stdin_source(db, frames, tmp_path):
+    _, (ts, ids, words) = frames
+    log = tmp_path / "s.log"
+    logfile.write_log(log, ts[:3000], ids[:3000], words[:3000])
+    text = log.read_text() + "(1700000099.0) can0 7FF#R\nnot a frame\n"
+    buf = LiveBuffer(db)
+    src = Stdin(buf, stream=io.StringIO(text))
+    src.run()
+    assert buf.frames == 3000
