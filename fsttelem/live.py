@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -130,3 +131,53 @@ class LiveBuffer:
         t0 = ts[sel].min()
         df["t"] = df["t"] + t0
         return df[df["t"] >= now - seconds].reset_index(drop=True)
+
+
+class Source(threading.Thread):
+    """Base reader thread. Subclasses implement run() and call self.buf.push()."""
+
+    name_str = "source"
+
+    def __init__(self, buf: LiveBuffer):
+        super().__init__(daemon=True)
+        self.buf = buf
+        self.stop_event = threading.Event()
+        self.error: str | None = None
+
+    def emit(self, ts, ids, words) -> None:
+        self.buf.push(ts, ids, words)
+
+    def stop(self) -> None:
+        self.stop_event.set()
+
+    def close(self) -> None:
+        pass
+
+
+class LogReplay(Source):
+    """Plays a log back at its original pace (times `speed`), optionally in a loop."""
+
+    def __init__(self, buf: LiveBuffer, path, speed: float = 1.0, loop: bool = False, **kw):
+        super().__init__(buf, **kw)
+        self.name_str = f"replay {Path(path).name}"
+        self.ts, self.ids, self.words = logfile.read_log(path)
+        self.speed = speed
+        self.loop = loop
+
+    def run(self) -> None:
+        shift = 0.0
+        span = self.ts[-1] - self.ts[0] + 0.01
+        while not self.stop_event.is_set():
+            t0, wall0 = self.ts[0], time.monotonic()
+            i, n = 0, self.ts.size
+            while i < n and not self.stop_event.is_set():
+                due = t0 + (time.monotonic() - wall0) * self.speed
+                j = int(np.searchsorted(self.ts, due, side="right"))
+                if j > i:
+                    self.emit(self.ts[i:j] + shift, self.ids[i:j], self.words[i:j])
+                    i = j
+                time.sleep(0.01)
+            if not self.loop:
+                break
+            shift += span    # keep time increasing so lap timing is not confused
+        self.close()
