@@ -70,15 +70,17 @@ def read_log(path):
     )
 
 
-def decode(db: SignalDB, ts, ids, words, hz: int = 100) -> pd.DataFrame:
+def decode(db: SignalDB, ts, ids, words, hz: int = 100, t_end: float | None = None) -> pd.DataFrame:
     """Zero-order-hold every signal onto a common `hz` grid (what a logger/analysis tool shows).
 
     A value is only held for the message's timeout. When a message stops arriving (or has not
     arrived yet) the signal is NaN, so a dead sensor never shows its last value as current.
+    `t_end` extends the grid past the last frame (live view: the bus may have gone quiet).
     """
     ts = np.asarray(ts)
     t0 = ts.min()
-    grid = np.arange(0.0, ts.max() - t0, 1.0 / hz)
+    end = ts.max() if t_end is None else max(t_end, ts.max())
+    grid = np.arange(0.0, end - t0, 1.0 / hz)
     cols: dict[str, np.ndarray] = {"t": grid}
     for m in db.messages:
         sel = ids == m.id
