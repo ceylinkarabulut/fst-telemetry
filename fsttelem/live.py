@@ -139,20 +139,27 @@ class Source(threading.Thread):
 
     name_str = "source"
 
-    def __init__(self, buf: LiveBuffer):
+    def __init__(self, buf: LiveBuffer, record: str | None = None):
         super().__init__(daemon=True)
         self.buf = buf
         self.stop_event = threading.Event()
+        self._rec = Path(record).open("w", encoding="ascii", newline="\n") if record else None
         self.error: str | None = None
 
     def emit(self, ts, ids, words) -> None:
         self.buf.push(ts, ids, words)
+        if self._rec is not None:
+            payload = np.asarray(words, dtype="<u8").tobytes().hex().upper()
+            self._rec.writelines(f"({t:.6f}) can0 {i:03X}#{payload[16 * k:16 * k + 16]}\n"
+                                 for k, (t, i) in enumerate(zip(ts, ids)))
+            self._rec.flush()
 
     def stop(self) -> None:
         self.stop_event.set()
 
     def close(self) -> None:
-        pass
+        if self._rec is not None:
+            self._rec.close()
 
 
 class LogReplay(Source):

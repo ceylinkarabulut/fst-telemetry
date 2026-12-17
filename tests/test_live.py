@@ -69,6 +69,8 @@ def test_stdin_source(db, frames, tmp_path):
     logfile.write_log(log, ts[:3000], ids[:3000], words[:3000])
     text = log.read_text() + "(1700000099.0) can0 7FF#R\nnot a frame\n"
     buf = LiveBuffer(db)
-    src = Stdin(buf, stream=io.StringIO(text))
+    src = Stdin(buf, stream=io.StringIO(text), record=str(tmp_path / "rec.log"))
     src.run()
     assert buf.frames == 3000
+    rts, rids, rwords = logfile.read_log(tmp_path / "rec.log")
+    assert rids.tolist() == ids[:3000].tolist() and (rwords == words[:3000]).all()
