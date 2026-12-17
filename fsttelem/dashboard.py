@@ -150,7 +150,15 @@ def _view(db: SignalDB, df: pd.DataFrame, pos: int, hz: int, outline: go.Scatter
     health = [html.Div(className="pill", children=[
         html.Span(label, style={"color": MUTED}),
         html.B(_fmt(r[key], fmt), style={"color": LEVEL_COLOR[level_of.get(key, 0)]})]) for label, key, fmt in health_items]
-    alert_children = ([html.Div(str(a), className="pill", style={"color": ALERT_COLOR[a.level]}) for a in active]
+    # a lost message takes all its signals with it: one line per message, not per signal
+    stale = {}
+    for a in active:
+        if a.level == "STALE":
+            stale.setdefault(db.signals[a.signal].message, []).append(a.signal)
+    shown = [str(a) for a in active if a.level != "STALE"]
+    shown += [f"STALE {m if len(names) > 1 else names[0]}: no data" for m, names in stale.items()]
+    alert_children = ([html.Div(t, className="pill", style={"color": MUTED if t.startswith("STALE") else
+                                                             ALERT_COLOR[t.split()[0]]}) for t in shown]
                       or [html.Div("All systems nominal", className="pill", style={"color": OK})])
 
     # scrolling chart
