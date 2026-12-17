@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.26", "pandas>=2.1", "pyyaml>=6", "plotly>=5.18", "dash
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+live = ["python-can>=4.3"]
 
 [project.scripts]
 fsttelem = "fsttelem.cli:main"
