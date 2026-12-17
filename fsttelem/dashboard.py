@@ -1,4 +1,4 @@
-"""Dash app: live replay of a session (pit-wall view) + lap analysis."""
+"""Dash apps: replay of a logged session (pit-wall view + lap analysis) and the live pit-wall view."""
 from __future__ import annotations
 
 import time
@@ -383,3 +383,48 @@ def build_app(df: pd.DataFrame, db: SignalDB) -> Dash:
 
     return app
 
+
+def build_live_app(buf, db: SignalDB, source) -> Dash:
+    """Pit-wall view fed from a LiveBuffer (real bus, stdin or a log played in real time)."""
+    app = Dash(__name__, title="FST Telemetry live")
+    app.index_string = INDEX
+    app.layout = html.Div(className="wrap", children=[
+        html.H1("FST Telemetry - live"),
+        html.Div(id="live-status", className="sub"),
+        *_panel_rows(),
+        dcc.Interval(id="tick", interval=200),
+    ])
+
+    @app.callback(
+        Output("live-status", "children"),
+        Output("kpis", "children"), Output("g-map", "figure"), Output("g-rpm", "figure"),
+        Output("g-pedals", "figure"), Output("health", "children"), Output("alerts", "children"),
+        Output("g-scroll", "figure"), Output("corners", "children"),
+        Input("tick", "n_intervals"),
+    )
+    def _live(_n):
+        lap, lap_t, last, best = buf.lap_info()
+        quiet = buf.silent_for()
+        status = [html.Span(f"{source.name_str} - {buf.rate():.0f} frames/s - last lap {_fmt(last, '{:.2f} s')}"
+                            f" - best lap {_fmt(best, '{:.2f} s')}")]
+        if source.error:
+            status.append(html.B(f"  source error: {source.error}", style={"color": CRIT}))
+        elif quiet > 1.0:
+            status.append(html.B(f"  no frames for {_fmt(quiet, '{:.0f} s')}", style={"color": CRIT}))
+
+        w = buf.window(45)
+        if w is None or len(w) == 0:
+            empty = _fig(120)
+            return (status, [], empty, empty, empty, html.Div("Waiting for data...", className="sub"), [], empty, [])
+        for col in db.signals:
+            if col not in w:    # message never seen yet
+                w[col] = float("nan")
+        w["speed_kph"] = (w["ws_fl"] + w["ws_fr"]) / 2
+        w["x"], w["y"] = _local_xy(w)
+        hz = w.attrs.get("hz", 100)
+        path = w.iloc[::10]
+        outline = go.Scatter(x=path["x"], y=path["y"], mode="lines", line=dict(color="#3a4558", width=6),
+                             hoverinfo="skip", showlegend=False)
+        return (status, *_view(db, w, len(w) - 1, hz, outline, lap, lap_t))
+
+    return app
