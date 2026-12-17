@@ -1,5 +1,10 @@
 """Live data: read CAN frames as they arrive and keep the last few seconds for the dashboard.
 
+Sources:
+    replay a log file in real time      LogReplay("data/session.log", speed=1)
+    candump -L piped into stdin         Stdin()        e.g. candump -L can0 | fsttelem live -
+    a python-can bus (SocketCAN, PCAN)  CanBus("can0", interface="socketcan")
+
 Every source runs in its own thread and pushes frames into a LiveBuffer. The dashboard only
 reads from the buffer, so it never blocks on the bus.
 """
@@ -15,6 +20,7 @@ import pandas as pd
 
 from . import logfile
 from .signals import SignalDB
+
 
 class LiveBuffer:
     """Thread-safe store of recent frames plus lap timing.
@@ -224,3 +230,45 @@ class Stdin(Source):
         ids = [f[1] for f in batch]
         words = np.frombuffer(b"".join(f[2] for f in batch), dtype="<u8")
         self.emit(ts, ids, words)
+
+
+class CanBus(Source):
+    """Reads a real bus through python-can (pip install python-can)."""
+
+    def __init__(self, buf: LiveBuffer, channel: str, interface: str = "socketcan",
+                 bitrate: int | None = None, **kw):
+        super().__init__(buf, **kw)
+        try:
+            import can
+        except ImportError as e:
+            raise SystemExit("live mode on a real bus needs python-can: pip install python-can") from e
+        self.name_str = f"{interface} {channel}"
+        args = {"channel": channel, "interface": interface}
+        if bitrate:
+            args["bitrate"] = bitrate
+        try:
+            self.bus = can.Bus(**args)
+        except (can.CanError, OSError, ValueError) as e:
+            raise SystemExit(f"could not open {self.name_str}: {e}") from e
+
+    def run(self) -> None:
+        ts, ids, words = [], [], []
+        last_flush = time.monotonic()
+        try:
+            while not self.stop_event.is_set():
+                msg = self.bus.recv(timeout=0.05)
+                # same rules as the log reader: classic data frames only
+                if msg is not None and not msg.is_remote_frame and not msg.is_error_frame \
+                        and not getattr(msg, "is_fd", False) and len(msg.data) <= 8:
+                    ts.append(msg.timestamp)
+                    ids.append(msg.arbitration_id)
+                    words.append(bytes(msg.data).ljust(8, b"\x00"))
+                if ts and (len(ts) >= 200 or time.monotonic() - last_flush > 0.05):
+                    self.emit(ts, ids, np.frombuffer(b"".join(words), dtype="<u8"))
+                    ts, ids, words = [], [], []
+                    last_flush = time.monotonic()
+        except Exception as e:    # shown on the dashboard instead of killing the thread silently
+            self.error = str(e)
+        finally:
+            self.bus.shutdown()
+            self.close()

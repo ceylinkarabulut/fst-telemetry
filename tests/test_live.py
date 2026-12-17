@@ -74,3 +74,26 @@ def test_stdin_source(db, frames, tmp_path):
     assert buf.frames == 3000
     rts, rids, rwords = logfile.read_log(tmp_path / "rec.log")
     assert rids.tolist() == ids[:3000].tolist() and (rwords == words[:3000]).all()
+
+
+def test_python_can_bus(db, frames):
+    can = pytest.importorskip("can")
+    from fsttelem.live import CanBus
+
+    _, (ts, ids, words) = frames
+    buf = LiveBuffer(db)
+    src = CanBus(buf, "fst-test", interface="virtual")
+    src.start()
+    tx = can.Bus(channel="fst-test", interface="virtual")
+    raw = words[:500].astype("<u8").tobytes()
+    for k in range(500):
+        tx.send(can.Message(arbitration_id=int(ids[k]), data=raw[8 * k:8 * k + 8], is_extended_id=False))
+    tx.send(can.Message(arbitration_id=0x100, is_remote_frame=True, is_extended_id=False))
+    deadline = time.monotonic() + 3
+    while buf.frames < 500 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    src.stop()
+    src.join(2)
+    tx.shutdown()
+    assert buf.frames == 500
+    assert src.error is None
