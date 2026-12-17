@@ -1,0 +1,48 @@
+import time
+
+import numpy as np
+import pytest
+
+from fsttelem.live import LiveBuffer
+from fsttelem.sim import simulate, to_frames
+from fsttelem.signals import SignalDB
+
+
+@pytest.fixture(scope="module")
+def db():
+    return SignalDB.load()
+
+
+@pytest.fixture(scope="module")
+def frames(db):
+    df = simulate(laps=3, seed=5)
+    return df, to_frames(df, db, start_epoch=1_700_000_000.0)
+
+
+def test_window_matches_offline_decode(db, frames):
+    _, (ts, ids, words) = frames
+    buf = LiveBuffer(db, keep_s=30)
+    for k in range(0, ts.size, 5000):
+        buf.push(ts[k:k + 5000], ids[k:k + 5000], words[k:k + 5000])
+    w = buf.window(5)
+    assert w is not None and len(w) > 400
+    last = w.iloc[-1]
+    # zero-order hold: each signal shows the newest frame of its message at that time
+    for name in ("rpm", "ect", "gear", "ws_fl", "lap"):
+        msg = db.by_name[db.signals[name].message]
+        k = np.flatnonzero((ids == msg.id) & (ts <= last["t"] + 1e-9))[-1]
+        assert last[name] == pytest.approx(msg.decode(words[k])[name][0], abs=1e-6)
+
+
+def test_quiet_bus_goes_stale(db, frames):
+    _, (ts, ids, words) = frames
+    buf = LiveBuffer(db)
+    buf.GRACE_S = 0.0
+    buf.push(ts[:20000], ids[:20000], words[:20000])
+    assert not np.isnan(buf.window(1)["rpm"].iloc[-1])
+    time.sleep(0.15)    # longer than the 30 ms ENGINE1 timeout
+    assert np.isnan(buf.window(1)["rpm"].iloc[-1])
+    buf.keep_s = 0
+    buf.now = lambda: ts[19999] + 100.0
+    w = buf.window(5)
+    assert len(w) == 1 and w.drop(columns="t").isna().all(axis=None)

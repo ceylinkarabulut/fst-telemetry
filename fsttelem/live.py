@@ -1,0 +1,96 @@
+"""Live data: read CAN frames as they arrive and keep the last few seconds for the dashboard.
+
+Every source runs in its own thread and pushes frames into a LiveBuffer. The dashboard only
+reads from the buffer, so it never blocks on the bus.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+import numpy as np
+import pandas as pd
+
+from . import logfile
+from .signals import SignalDB
+
+class LiveBuffer:
+    """Thread-safe store of recent frames.
+
+    Time is "car time": the timestamps on the frames. `now()` is the newest frame time plus the
+    wall time since it arrived, so a silent bus still moves the clock forward and goes STALE.
+    """
+
+    # frames come in batches (reader flush, replay tick), so a short gap is not silence
+    GRACE_S = 0.25
+
+    def __init__(self, db: SignalDB, keep_s: float = 60.0, speed: float = 1.0):
+        self.db = db
+        self.keep_s = keep_s
+        self.speed = speed
+        self._lock = threading.Lock()
+        self._chunks: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        self._last_t: float | None = None
+        self._last_wall = 0.0
+        self.frames = 0
+        self._rate: list[tuple[float, int]] = []    # (wall time, frame count) for frames/s
+
+    def push(self, ts, ids, words) -> None:
+        ts = np.asarray(ts, dtype=float)
+        if ts.size == 0:
+            return
+        ids = np.asarray(ids, dtype=np.int64)
+        words = np.asarray(words, dtype=np.uint64)
+        wall = time.monotonic()
+        with self._lock:
+            self._chunks.append((ts, ids, words))
+            self._last_t = float(ts.max()) if self._last_t is None else max(self._last_t, float(ts.max()))
+            self._last_wall = wall
+            self.frames += ts.size
+            self._rate.append((wall, self.frames))
+            self._rate = [r for r in self._rate if wall - r[0] <= 2.0]
+            cut = self._last_t - self.keep_s
+            self._chunks = [c for c in self._chunks if c[0].max() >= cut]
+
+    def now(self) -> float | None:
+        with self._lock:
+            if self._last_t is None:
+                return None
+            quiet = time.monotonic() - self._last_wall
+            return self._last_t + max(0.0, quiet - self.GRACE_S) * self.speed
+
+    def silent_for(self) -> float:
+        """Wall seconds since the last frame arrived (inf before the first one)."""
+        with self._lock:
+            return float("inf") if self._last_t is None else time.monotonic() - self._last_wall
+
+    def rate(self) -> float:
+        """Frames per second over the last ~2 s of wall time."""
+        wall = time.monotonic()
+        with self._lock:
+            r = [x for x in self._rate if wall - x[0] <= 2.0]
+            if len(r) < 2:
+                return 0.0
+            return (r[-1][1] - r[0][1]) / (wall - r[0][0])
+
+    def window(self, seconds: float, hz: int = 100) -> pd.DataFrame | None:
+        """Decoded signals for the last `seconds` up to now, same columns as logfile.decode."""
+        now = self.now()
+        with self._lock:
+            if now is None or not self._chunks:
+                return None
+            ts = np.concatenate([c[0] for c in self._chunks])
+            ids = np.concatenate([c[1] for c in self._chunks])
+            words = np.concatenate([c[2] for c in self._chunks])
+        # look back one extra second so slow messages (GPS, tyres) have a value at the window start
+        sel = ts >= now - seconds - 1.0
+        if not sel.any():
+            # bus quiet for longer than the window: one row with every signal lost
+            df = pd.DataFrame({"t": [now], **{k: [np.nan] for k in self.db.signals}})
+            df.attrs["hz"] = hz
+            return df
+        order = np.argsort(ts[sel], kind="stable")
+        df = logfile.decode(self.db, ts[sel][order], ids[sel][order], words[sel][order], hz=hz, t_end=now)
+        t0 = ts[sel].min()
+        df["t"] = df["t"] + t0
+        return df[df["t"] >= now - seconds].reset_index(drop=True)
