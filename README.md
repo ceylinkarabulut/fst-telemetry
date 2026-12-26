@@ -117,6 +117,12 @@ DBC), edit `signals.yaml` to match - everything downstream follows.
 - [ ] Shift-quality and launch analysis from `shift_active`, `rpm` and `ax`
 - [ ] Import real dyno curves for the simulator
 
+## Where it started
+
+[`legacy/stm32-demo`](legacy/stm32-demo) is the first version of this project: C course assignments
+(sensor averaging, digit analysis, battery-cell monitoring) rewritten as STM32 Nucleo firmware with
+ADC/UART I/O and a small Python live plotter. It is kept here with its full commit history.
+
 ## Türkçe özet
 
 Formula Student aracı (Yamaha MT-07 motor) için telemetri altyapısı: tek bir sinyal veritabanından
