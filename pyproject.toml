@@ -12,7 +12,7 @@ license = { text = "MIT" }
 dependencies = ["numpy>=1.26", "pandas>=2.1", "pyyaml>=6", "plotly>=5.18", "dash>=2.14"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "cantools>=39"]
 live = ["python-can>=4.3"]
 
 [project.scripts]

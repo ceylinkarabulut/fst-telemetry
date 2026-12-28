@@ -31,7 +31,7 @@ it only has to speak the same IDs.
 | `live.py` | Live mode: reads frames from a real bus (python-can: SocketCAN, PCAN, slcan, ...), from `candump -L` on stdin, or from a log played in real time. Keeps the last 60 s, times laps from the beacon and can record everything it sees to a log. |
 | `dashboard.py` | Dash app: pit-wall live replay (track map, RPM gauge, pedals, engine health, alerts, tyre/suspension per corner, last 10 s) and a lap-analysis tab (lap table, channel overlay, delta-time, speed map, G-G diagram). The same pit-wall view runs on live data, with frames/s, last/best lap and a warning when the bus goes quiet. |
 | `firmware/imu_node` | Reference ESP32 + MCP2515 + MPU6050 sketch that sends the `IMU` message (**untested on hardware**). |
-| `tests/` | 31 pytest tests: codec roundtrips, saturation, overlap detection, DBC export, simulator physics, log roundtrip, broken log lines, lost messages, partial laps, lap/delta maths, fault -> alert, live buffer, stdin and python-can sources. Run on every push by GitHub Actions. |
+| `tests/` | 35 pytest tests: codec roundtrips, saturation, overlap detection, DBC export (read back with cantools), simulator physics, log roundtrip, broken log lines, lost messages, partial laps, lap/delta maths, fault -> alert, live buffer, stdin and python-can sources. Run on every push by GitHub Actions. |
 
 ## Quick start
 
